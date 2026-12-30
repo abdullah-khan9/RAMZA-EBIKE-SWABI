@@ -77,25 +77,86 @@
         <!-- DATE FILTER BAR -->
         <Border Grid.Row="2" Background="White" CornerRadius="8" Padding="12" Margin="0 0 0 12">
             <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="From:" VerticalAlignment="Center" Margin="0 0 6 0"/>
-                    <DatePicker x:Name="dpFrom" Width="130" Height="30"/>
-                    <TextBlock Text="To:" VerticalAlignment="Center" Margin="12 0 6 0"/>
-                    <DatePicker x:Name="dpTo" Width="130" Height="30"/>
-                    <Button Content="Filter" Width="80" Height="30" Margin="8 0 0 0"
-                            Background="#FF2B579A" Foreground="White" BorderThickness="0" Click="Filter_Click"/>
-                    <Button Content="Reset" Width="70" Height="30" Margin="6 0 0 0"
-                            Background="#FF616161" Foreground="White" BorderThickness="0" Click="Reset_Click"/>
-                    <TextBlock x:Name="txnCountHint" VerticalAlignment="Center"
-                               Margin="14 0 0 0" FontStyle="Italic" Foreground="#666666"/>
-                </StackPanel>
-                <Button Grid.Column="1" Content="Clear History" Width="120" Height="30"
-                        Background="#FFC62828" Foreground="White"
-                        FontWeight="Bold" BorderThickness="0" Click="ClearHistory_Click"/>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- ── Row 0: date range ── -->
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="From:" VerticalAlignment="Center" Margin="0 0 6 0"/>
+                        <DatePicker x:Name="dpFrom" Width="130" Height="30"/>
+                        <TextBlock Text="To:" VerticalAlignment="Center" Margin="12 0 6 0"/>
+                        <DatePicker x:Name="dpTo" Width="130" Height="30"/>
+                        <Button Content="Filter" Width="80" Height="30" Margin="8 0 0 0"
+                                Background="#FF2B579A" Foreground="White" BorderThickness="0" Click="Filter_Click"/>
+                        <Button Content="Reset" Width="70" Height="30" Margin="6 0 0 0"
+                                Background="#FF616161" Foreground="White" BorderThickness="0" Click="Reset_Click"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Clear History" Width="120" Height="30"
+                            Background="#FFC62828" Foreground="White"
+                            FontWeight="Bold" BorderThickness="0" Click="ClearHistory_Click"/>
+                </Grid>
+
+                <!-- ── Row 1: search by invoice number ── -->
+                <Grid Grid.Row="1" Margin="0 10 0 0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="🔍 Invoice #:"
+                               VerticalAlignment="Center" FontWeight="SemiBold"
+                               Foreground="#1B4079" Margin="0 0 8 0"/>
+
+                    <Grid Grid.Column="1" Width="160">
+                        <TextBox x:Name="txtSearch" Height="30" Padding="6 0 6 0"
+                                 VerticalContentAlignment="Center"
+                                 BorderBrush="#B0BEC5" BorderThickness="1"
+                                 TextChanged="TxtSearch_TextChanged"
+                                 KeyDown="TxtSearch_KeyDown"
+                                 ToolTip="Invoice number likhein — 42, 0042 ya INV-0042. Poore record mein search hoti hai, sirf screen par nazar aane wali rows mein nahi."/>
+                        <!-- Placeholder shown only while the box is empty -->
+                        <TextBlock Text="e.g. 42"
+                                   IsHitTestVisible="False"
+                                   VerticalAlignment="Center" Margin="9 0 0 0"
+                                   Foreground="#9E9E9E" FontStyle="Italic">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=txtSearch}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+
+                    <Button Grid.Column="2" Content="Search"
+                            Width="80" Height="30" Margin="8 0 0 0"
+                            Background="#FF1B4079" Foreground="White"
+                            BorderThickness="0" Click="Search_Click"/>
+
+                    <Button Grid.Column="3" Content="✕ Clear"
+                            Width="80" Height="30" Margin="6 0 0 0"
+                            Background="#FF616161" Foreground="White"
+                            BorderThickness="0" Click="ClearSearch_Click"/>
+
+                    <TextBlock Grid.Column="4" x:Name="txnCountHint"
+                               VerticalAlignment="Center" Margin="14 0 0 0"
+                               FontStyle="Italic" Foreground="#666666"
+                               TextTrimming="CharacterEllipsis"/>
+                </Grid>
             </Grid>
         </Border>
 
