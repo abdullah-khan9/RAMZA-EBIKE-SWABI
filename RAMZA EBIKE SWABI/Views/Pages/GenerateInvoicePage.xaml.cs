@@ -329,16 +329,48 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 // paid when this invoice was originally generated. Everything else already
                 // collected (Due/Instalment payments) is "other paid" — fixed, never shown
                 // in or edited through these boxes.
-                var creationRow = await db.CustomerPaymentHistories
-                    .Where(h => h.CustomerInvoiceId == freshInvoice.CustomerInvoiceId && h.IsCreationPayment)
-                    .FirstOrDefaultAsync();
+                var history = await db.CustomerPaymentHistories
+                    .Where(h => h.CustomerInvoiceId == freshInvoice.CustomerInvoiceId)
+                    .ToListAsync();
 
+                var creationRow = history.FirstOrDefault(h => h.IsCreationPayment);
                 _creationHistoryId = creationRow?.Id;
-                _originalCreationPaidCash = creationRow?.AmountPaidCash ?? 0m;
-                _originalCreationPaidAccount = creationRow?.AmountPaidAccount ?? 0m;
 
-                _otherPaidCash = Math.Max(0, freshInvoice.AmountPaidCash - _originalCreationPaidCash);
-                _otherPaidAccount = Math.Max(0, freshInvoice.AmountPaidAccount - _originalCreationPaidAccount);
+                // Everything collected AFTER the bill was generated (Pay Due / Instalments).
+                var laterRows = history.Where(h => !h.IsCreationPayment).ToList();
+                _otherPaidCash = laterRows.Sum(h => h.AmountPaidCash);
+                _otherPaidAccount = laterRows.Sum(h => h.AmountPaidAccount);
+
+                // Older history rows stored only AmountPaid without the Cash/Account
+                // breakdown. Fold that unsplit remainder into cash so the totals below
+                // still add up to the invoice's real AmountPaid.
+                decimal laterUnsplit = laterRows.Sum(h =>
+                    h.AmountPaid - h.AmountPaidCash - h.AmountPaidAccount);
+                if (laterUnsplit > 0) _otherPaidCash += laterUnsplit;
+
+                // Invoice-level totals, with the same legacy fallback: a bill saved
+                // before the split columns existed has AmountPaid set but both
+                // AmountPaidCash and AmountPaidAccount at zero.
+                decimal invPaidCash = freshInvoice.AmountPaidCash;
+                decimal invPaidAccount = freshInvoice.AmountPaidAccount;
+                if (invPaidCash == 0 && invPaidAccount == 0 && freshInvoice.AmountPaid > 0)
+                    invPaidCash = freshInvoice.AmountPaid;
+
+                // Never let the later-payments figure exceed what the invoice says was
+                // paid, otherwise the two halves stop summing to AmountPaid and the
+                // remaining balance drifts.
+                _otherPaidCash = Math.Min(_otherPaidCash, invPaidCash);
+                _otherPaidAccount = Math.Min(_otherPaidAccount, invPaidAccount);
+
+                // ✅ The creation portion is DERIVED (invoice total minus everything
+                // collected later) rather than read off the creation history row.
+                // Invoices generated before IsCreationPayment existed have no such row
+                // at all, and reading it gave 0 — which made the Paid boxes show 0 while
+                // the full amount silently sat in "other paid". Any edit then added the
+                // re-typed amount ON TOP of that, double-counting the payment and
+                // posting a fresh full-amount transaction to the Account page.
+                _originalCreationPaidCash = Math.Max(0, invPaidCash - _otherPaidCash);
+                _originalCreationPaidAccount = Math.Max(0, invPaidAccount - _otherPaidAccount);
 
                 _suppressDirty = true;
                 if (txtPaidCash != null) txtPaidCash.Text = _originalCreationPaidCash.ToString("N2");
@@ -556,6 +588,38 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 decimal.TryParse(txtPaidCash?.Text, out decimal newCreationPaidCash);
                 decimal.TryParse(txtPaidAccount?.Text, out decimal newCreationPaidAccount);
 
+                if (newCreationPaidCash < 0 || newCreationPaidAccount < 0)
+                {
+                    MessageBox.Show("Paid amount minus (negative) nahi ho sakta.", "Validation",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                // ✅ Total paid can never exceed the net bill. The creation portion is
+                // editable here, the Pay Due / Instalment portion is fixed, so the check
+                // has to be against the sum of both — otherwise reducing the discount or
+                // removing a bike could leave the invoice paid more than it is worth and
+                // push RemainingBalance negative.
+                decimal netCheck = decimal.TryParse(
+                    txtNetBill?.Text?.Replace(",", "").Replace("PKR", "").Trim(),
+                    out var parsedNet) ? parsedNet : 0m;
+                decimal totalPaidAfterEdit = newCreationPaidCash + newCreationPaidAccount
+                                           + _otherPaidCash + _otherPaidAccount;
+
+                if (totalPaidAfterEdit - netCheck > 0.01m)
+                {
+                    decimal alreadyCollected = _otherPaidCash + _otherPaidAccount;
+                    MessageBox.Show(
+                        $"Total paid (PKR {totalPaidAfterEdit:N2}) net bill (PKR {netCheck:N2}) se zyada hai.\n\n" +
+                        $"Bill ke waqt di gayi raqam : PKR {newCreationPaidCash + newCreationPaidAccount:N2}\n" +
+                        $"Pay Due / Instalments se   : PKR {alreadyCollected:N2}\n\n" +
+                        (alreadyCollected > 0
+                            ? "Pay Due / Instalment ki payments yahan se edit nahi hoti — un ke liye Payment History window use karein."
+                            : "Braye meherbani paid amount ya discount theek karein."),
+                        "Overpayment", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
                 bool isEdit = _editingInvoice != null;
 
                 var invoice = BuildInvoiceObject(validItems, newCreationPaidCash, newCreationPaidAccount);
@@ -631,6 +695,14 @@ namespace Ramza_EBike_Swabi.Views.Pages
 
                         decimal newCreationTotal = newCreationPaidCash + newCreationPaidAccount;
 
+                        // NOTE: newCreation*TxnId comes back null when the edit was posted
+                        // as a delta-only adjustment row (a payment that had no linked
+                        // ledger row to begin with, e.g. an invoice created before the
+                        // link existed). That null is CORRECT and must be stored: the
+                        // adjustment row holds only the difference, so linking it here
+                        // would make the next edit overwrite that difference with a full
+                        // amount and inflate the Account page. Storing null also clears a
+                        // stale link when the original row was deleted by hand.
                         if (creationRow != null)
                         {
                             if (newCreationTotal <= 0)
@@ -758,7 +830,9 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 txtNetBill?.Text?.Replace(",", "").Replace("PKR", "").Trim() ?? "0",
                 out decimal net);
 
-            decimal remaining = net - paid;
+            // Clamped: the save handler already blocks overpayment, so this only guards
+            // against a sub-rupee rounding residue being persisted as a negative balance.
+            decimal remaining = Math.Max(0, net - paid);
 
             string paymentMethod = (paidCash > 0 && paidAccount > 0) ? "Cash + Account"
                                  : paidAccount > 0 ? "Account"
@@ -891,7 +965,8 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 Owner = Window.GetWindow(this)
             };
 
-            if (win.ShowDialog() == true) { 
+            if (win.ShowDialog() == true)
+            {
                 _pendingInstalments = win.Result;
                 _instalmentsReplaced = true;
                 UpdateInstalmentSummary();

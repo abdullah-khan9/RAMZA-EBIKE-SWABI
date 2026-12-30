@@ -98,12 +98,23 @@ namespace Ramza_EBike_Swabi.Views.Pages
                     .FirstOrDefaultAsync(i => i.CustomerInvoiceId == history.CustomerInvoiceId);
                 if (inv == null) return;
 
-                var balance = await db.AccountBalances.FirstOrDefaultAsync();
-                if (balance == null) return;
+                // Declared as a non-nullable local so the balance can be captured by
+                // the ledger helper below without tripping nullable-reference warnings
+                // (flow analysis does not carry the null check into a local function).
+                var balanceRow = await db.AccountBalances.FirstOrDefaultAsync();
+                if (balanceRow == null) return;
+                AccountBalance balance = balanceRow;
 
                 decimal oldCash = history.AmountPaidCash;
                 decimal oldAccount = history.AmountPaidAccount;
                 decimal oldTotal = history.AmountPaid;
+
+                // Older rows stored only AmountPaid with no Cash/Account split. Without
+                // folding that remainder into cash, oldCash reads 0 while the money is
+                // already in the balance, and the delta below would re-post the whole
+                // amount instead of the difference.
+                decimal oldUnsplit = oldTotal - oldCash - oldAccount;
+                if (oldUnsplit > 0) oldCash += oldUnsplit;
 
                 decimal newCash = win.NewCashAmount;
                 decimal newAccount = win.NewAccountAmount;
@@ -111,9 +122,10 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 decimal diff = newTotal - oldTotal;
 
                 // ✅ Overpayment guard: the edited total (across all payment history for this
-                // invoice) must not push AmountPaid past NetBill.
+                // invoice) must not push AmountPaid past NetBill. A small tolerance keeps
+                // decimal rounding from blocking an otherwise exact full settlement.
                 decimal projectedAmountPaid = inv.AmountPaid + diff;
-                if (projectedAmountPaid > inv.NetBill)
+                if (projectedAmountPaid - inv.NetBill > 0.01m)
                 {
                     MessageBox.Show(
                         $"Yeh tabdeeli AmountPaid (₨ {projectedAmountPaid:N0}) ko NetBill (₨ {inv.NetBill:N0}) se zyada kar degi.\n\nBraye meherbani amount check karein.",
@@ -125,7 +137,10 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 inv.AmountPaid = Math.Max(0, inv.AmountPaid + diff);
                 inv.AmountPaidCash = Math.Max(0, inv.AmountPaidCash + (newCash - oldCash));
                 inv.AmountPaidAccount = Math.Max(0, inv.AmountPaidAccount + (newAccount - oldAccount));
-                inv.RemainingBalance = Math.Max(0, inv.RemainingBalance - diff);
+
+                // ✅ Derived rather than decremented, so NetBill = AmountPaid + Remaining
+                // stays true even if the stored remaining had already drifted.
+                inv.RemainingBalance = Math.Max(0, inv.NetBill - inv.AmountPaid);
                 inv.Status = inv.RemainingBalance <= 0 ? "Clear"
                            : inv.AmountPaid == 0 ? "Unpaid"
                                                        : "Partially Paid";
@@ -133,111 +148,113 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 string invoiceRef = $"INV-{inv.CustomerInvoiceId:D4}";
                 string customerName = inv.Customer?.Name ?? history.ReceivedBy;
 
-                // ── ✅ Issue 2: Cash transaction — proper reverse/create/update ──
-                decimal cashDiff = newCash - oldCash;
+                string methodLabel = history.InstalmentId.HasValue ? "Instalment payment"
+                                   : history.IsCreationPayment ? "Invoice payment"
+                                                               : "Due payment";
 
-                if (oldCash > 0 && newCash == 0)
+                // ══════════════════════════════════════════════════════════════════
+                // LEDGER ADJUSTMENT — DELTA ONLY, AND ALWAYS VISIBLE
+                //
+                // Two rules, both required:
+                //
+                //   1. The balance only ever moves by (newAmt - oldAmt), so editing a
+                //      payment can never re-post money that was already banked.
+                //
+                //   2. A posted ledger row is never silently rewritten. Every change gets
+                //      its OWN row, dated today, so it appears at the top of the Account
+                //      page. Editing the original row in place kept its original date, so
+                //      the row stayed buried down the list — the balance moved but nothing
+                //      showed up and there was no way to tell what had happened.
+                //
+                //      old == 0, new > 0 → a normal payment row for the full amount (this
+                //                          IS the payment), linked to the payment record.
+                //      old > 0, changed  → ONE adjustment row for Math.Abs(delta): deposit
+                //                          when the payment went up, withdrawal when it
+                //                          went down. The original row keeps its amount and
+                //                          date so the ledger still sums correctly, and
+                //                          only gets a short "revised" note appended.
+                //      new == 0          → ONE reversal row for the full old amount; the
+                //                          original stays, so original + reversal = 0.
+                //
+                // Returns the transaction id that should stay linked to this payment.
+                // ══════════════════════════════════════════════════════════════════
+                async System.Threading.Tasks.Task<int?> ApplyLedgerDeltaAsync(
+                    bool isCash, decimal oldAmt, decimal newAmt, int? linkedTxnId)
                 {
-                    // ✅ Cash completely removed — delete original transaction + add reversal
-                    if (history.CashTransactionId.HasValue)
+                    if (oldAmt < 0) oldAmt = 0;
+                    if (newAmt < 0) newAmt = 0;
+
+                    decimal delta = newAmt - oldAmt;
+
+                    AccountTransaction? originalTxn = linkedTxnId.HasValue
+                        ? await db.AccountTransactions.FindAsync(linkedTxnId.Value)
+                        : null;
+
+                    // Nothing changed. Returning originalTxn?.Id also clears a stale link
+                    // when the original row was removed by hand.
+                    if (delta == 0) return originalTxn?.Id;
+
+                    // The only place the balance moves: by the delta, once.
+                    if (isCash) balance.CashBalance += delta;
+                    else balance.BankBalance += delta;
+
+                    string source = isCash ? "Cash" : "Account";
+
+                    // ── Brand new payment leg: this row IS the payment, so link it. ──
+                    if (oldAmt <= 0)
                     {
-                        var oldTxn = await db.AccountTransactions
-                            .FindAsync(history.CashTransactionId.Value);
-                        if (oldTxn != null) db.AccountTransactions.Remove(oldTxn);
-                    }
-                    balance.CashBalance -= oldCash;
-                    if (balance.CashBalance < 0) balance.CashBalance = 0;
-                    history.CashTransactionId = null;
-                }
-                else if (cashDiff != 0)
-                {
-                    if (history.CashTransactionId.HasValue)
-                    {
-                        // Update existing cash transaction
-                        var txn = await db.AccountTransactions
-                            .FindAsync(history.CashTransactionId.Value);
-                        if (txn != null)
+                        var paymentTxn = new AccountTransaction
                         {
-                            txn.Amount = newCash;
-                            balance.CashBalance += cashDiff;
-                            if (balance.CashBalance < 0) balance.CashBalance = 0;
-                            txn.CashBalanceAfter = balance.CashBalance;
-                            txn.BankBalanceAfter = balance.BankBalance;
-                            txn.Remarks = $"{invoiceRef} | {customerName} | Due payment (Cash) [EDITED: was {oldCash:N0} → now {newCash:N0}]";
-                        }
-                    }
-                    else if (newCash > 0)
-                    {
-                        // New cash transaction created
-                        balance.CashBalance += newCash;
-                        var newTxn = new AccountTransaction
-                        {
-                            Type = TransactionType.CashDeposit,
+                            Type = isCash ? TransactionType.CashDeposit
+                                          : TransactionType.DepositToAccount,
                             ByWhom = win.NewReceivedBy,
-                            Amount = newCash,
+                            Amount = newAmt,
                             TransactionDate = win.NewDate,
-                            Remarks = $"{invoiceRef} | {customerName} | Due payment (Cash) [ADDED IN EDIT]",
+                            Remarks = $"{invoiceRef} | {customerName} | {methodLabel} ({source}) [ADDED IN EDIT]",
                             CashBalanceAfter = balance.CashBalance,
                             BankBalanceAfter = balance.BankBalance
                         };
-                        db.AccountTransactions.Add(newTxn);
+                        db.AccountTransactions.Add(paymentTxn);
                         await db.SaveChangesAsync();
-                        history.CashTransactionId = newTxn.Id;
+                        return paymentTxn.Id;
                     }
+
+                    // ── Revising or removing an existing leg: post a contra entry. ──
+                    bool removed = newAmt <= 0;
+                    bool increased = delta > 0;
+
+                    string action = removed ? "PAYMENT REMOVED"
+                                  : increased ? "PAYMENT INCREASED"
+                                              : "PAYMENT REDUCED";
+
+                    db.AccountTransactions.Add(new AccountTransaction
+                    {
+                        Type = increased
+                            ? (isCash ? TransactionType.CashDeposit : TransactionType.DepositToAccount)
+                            : (isCash ? TransactionType.WithdrawFromCash : TransactionType.WithdrawFromAccount),
+                        ByWhom = win.NewReceivedBy,
+                        Amount = Math.Abs(delta),
+                        TransactionDate = DateTime.Now,   // today, so it surfaces
+                        Remarks = $"{invoiceRef} | {customerName} | {methodLabel} {action} ({source}) | " +
+                                  $"Was: PKR {oldAmt:N0} → Now: PKR {newAmt:N0} | " +
+                                  $"{(increased ? "Added" : "Deducted")}: PKR {Math.Abs(delta):N0}",
+                        CashBalanceAfter = balance.CashBalance,
+                        BankBalanceAfter = balance.BankBalance
+                    });
+
+                    // Leave the original row's amount and date alone so the ledger still
+                    // adds up; note on it that it was revised.
+                    if (originalTxn != null)
+                        originalTxn.Remarks = AppendRevisionNote(originalTxn.Remarks, oldAmt, newAmt);
+
+                    return removed ? null : linkedTxnId;
                 }
 
-                // ── ✅ Issue 2: Account transaction — proper reverse/create/update ──
-                decimal accountDiff = newAccount - oldAccount;
+                history.CashTransactionId = await ApplyLedgerDeltaAsync(
+                    isCash: true, oldCash, newCash, history.CashTransactionId);
 
-                if (oldAccount > 0 && newAccount == 0)
-                {
-                    // Account completely removed — delete original
-                    if (history.AccountTransactionId.HasValue)
-                    {
-                        var oldTxn = await db.AccountTransactions
-                            .FindAsync(history.AccountTransactionId.Value);
-                        if (oldTxn != null) db.AccountTransactions.Remove(oldTxn);
-                    }
-                    balance.BankBalance -= oldAccount;
-                    if (balance.BankBalance < 0) balance.BankBalance = 0;
-                    history.AccountTransactionId = null;
-                }
-                else if (accountDiff != 0)
-                {
-                    if (history.AccountTransactionId.HasValue)
-                    {
-                        // Update existing account transaction
-                        var txn = await db.AccountTransactions
-                            .FindAsync(history.AccountTransactionId.Value);
-                        if (txn != null)
-                        {
-                            txn.Amount = newAccount;
-                            balance.BankBalance += accountDiff;
-                            if (balance.BankBalance < 0) balance.BankBalance = 0;
-                            txn.CashBalanceAfter = balance.CashBalance;
-                            txn.BankBalanceAfter = balance.BankBalance;
-                            txn.Remarks = $"{invoiceRef} | {customerName} | Due payment (Account) [EDITED: was {oldAccount:N0} → now {newAccount:N0}]";
-                        }
-                    }
-                    else if (newAccount > 0)
-                    {
-                        // New account transaction created
-                        balance.BankBalance += newAccount;
-                        var newTxn = new AccountTransaction
-                        {
-                            Type = TransactionType.DepositToAccount,
-                            ByWhom = win.NewReceivedBy,
-                            Amount = newAccount,
-                            TransactionDate = win.NewDate,
-                            Remarks = $"{invoiceRef} | {customerName} | Due payment (Account) [ADDED IN EDIT]",
-                            CashBalanceAfter = balance.CashBalance,
-                            BankBalanceAfter = balance.BankBalance
-                        };
-                        db.AccountTransactions.Add(newTxn);
-                        await db.SaveChangesAsync();
-                        history.AccountTransactionId = newTxn.Id;
-                    }
-                }
+                history.AccountTransactionId = await ApplyLedgerDeltaAsync(
+                    isCash: false, oldAccount, newAccount, history.AccountTransactionId);
 
                 // ── Update history record ──
                 history.AmountPaid = newTotal;
@@ -322,40 +339,90 @@ namespace Ramza_EBike_Swabi.Views.Pages
                     .FirstOrDefaultAsync(i => i.CustomerInvoiceId == history.CustomerInvoiceId);
                 if (inv == null) return;
 
-                var balance = await db.AccountBalances.FirstOrDefaultAsync();
-                if (balance == null) return;
+                // Declared as a non-nullable local so the balance can be captured by
+                // the ledger helper below without tripping nullable-reference warnings
+                // (flow analysis does not carry the null check into a local function).
+                var balanceRow = await db.AccountBalances.FirstOrDefaultAsync();
+                if (balanceRow == null) return;
+                AccountBalance balance = balanceRow;
 
-                // ── Reverse Cash transaction ──
-                if (history.CashTransactionId.HasValue && history.AmountPaidCash > 0)
+                string delInvoiceRef = $"INV-{inv.CustomerInvoiceId:D4}";
+                string delMethodLabel = history.InstalmentId.HasValue ? "Instalment payment"
+                                      : history.IsCreationPayment ? "Invoice payment"
+                                                                  : "Due payment";
+
+                // Older rows stored only AmountPaid with no Cash/Account split. Treat that
+                // unsplit remainder as cash so the reversal below covers the full amount
+                // instead of silently reversing nothing.
+                decimal delCash = history.AmountPaidCash;
+                decimal delAccount = history.AmountPaidAccount;
+                decimal delUnsplit = history.AmountPaid - delCash - delAccount;
+                if (delUnsplit > 0) delCash += delUnsplit;
+
+                // ══════════════════════════════════════════════════════════════════
+                // REVERSE THE LEDGER — ALWAYS VISIBLE
+                //
+                // The original transaction row is NOT deleted. A reversal row is posted
+                // against it instead, dated today, so original + reversal = 0 and the
+                // deletion is plainly visible at the top of the Account page.
+                //
+                // Deleting the original row is what hid this before: the balance dropped
+                // but every trace of the payment vanished from the transaction list, so
+                // there was no way to see that anything had been removed, or by how much.
+                //
+                // The balance is reversed whether or not a linked row still exists. That
+                // reversal used to sit inside the `CashTransactionId.HasValue` check, so
+                // deleting a payment with no linked row (old records, or a row removed by
+                // hand) reduced the invoice but left the money in the balance for good.
+                // ══════════════════════════════════════════════════════════════════
+                async System.Threading.Tasks.Task ReverseLedgerAsync(
+                    bool isCash, decimal amount, int? linkedTxnId)
                 {
-                    var txn = await db.AccountTransactions
-                        .FindAsync(history.CashTransactionId.Value);
-                    if (txn != null)
+                    if (amount <= 0) return;
+
+                    if (isCash) balance.CashBalance -= amount;
+                    else balance.BankBalance -= amount;
+
+                    string source = isCash ? "Cash" : "Account";
+
+                    db.AccountTransactions.Add(new AccountTransaction
                     {
-                        balance.CashBalance -= history.AmountPaidCash;
-                        if (balance.CashBalance < 0) balance.CashBalance = 0;
-                        db.AccountTransactions.Remove(txn);
+                        Type = isCash ? TransactionType.WithdrawFromCash
+                                      : TransactionType.WithdrawFromAccount,
+                        ByWhom = history.ReceivedBy,
+                        Amount = amount,
+                        TransactionDate = DateTime.Now,
+                        Remarks = $"{delInvoiceRef} | {delMethodLabel} DELETED ({source}) | " +
+                                  $"Reversed PKR {amount:N0} | " +
+                                  $"Original payment date: {history.PaymentDate:dd-MMM-yyyy}",
+                        CashBalanceAfter = balance.CashBalance,
+                        BankBalanceAfter = balance.BankBalance
+                    });
+
+                    // Mark the original row rather than removing it, so the pair reads as
+                    // "payment, then reversal" instead of the payment silently disappearing.
+                    if (linkedTxnId.HasValue)
+                    {
+                        var originalTxn = await db.AccountTransactions.FindAsync(linkedTxnId.Value);
+                        if (originalTxn != null)
+                            originalTxn.Remarks = AppendDeletionNote(originalTxn.Remarks);
                     }
                 }
 
-                // ── Reverse Account transaction ──
-                if (history.AccountTransactionId.HasValue && history.AmountPaidAccount > 0)
-                {
-                    var txn = await db.AccountTransactions
-                        .FindAsync(history.AccountTransactionId.Value);
-                    if (txn != null)
-                    {
-                        balance.BankBalance -= history.AmountPaidAccount;
-                        if (balance.BankBalance < 0) balance.BankBalance = 0;
-                        db.AccountTransactions.Remove(txn);
-                    }
-                }
+                await ReverseLedgerAsync(isCash: true, delCash, history.CashTransactionId);
+                await ReverseLedgerAsync(isCash: false, delAccount, history.AccountTransactionId);
 
                 // ── Update invoice ──
                 inv.AmountPaid = Math.Max(0, inv.AmountPaid - history.AmountPaid);
-                inv.AmountPaidCash = Math.Max(0, inv.AmountPaidCash - history.AmountPaidCash);
-                inv.AmountPaidAccount = Math.Max(0, inv.AmountPaidAccount - history.AmountPaidAccount);
-                inv.RemainingBalance += history.AmountPaid;
+                inv.AmountPaidCash = Math.Max(0, inv.AmountPaidCash - delCash);
+                inv.AmountPaidAccount = Math.Max(0, inv.AmountPaidAccount - delAccount);
+
+                // ✅ Derive the remaining balance from NetBill instead of adding the
+                // deleted amount back onto the stored value. Incrementing could push
+                // RemainingBalance above NetBill whenever the stored figures had already
+                // drifted; deriving it keeps NetBill = AmountPaid + RemainingBalance true
+                // after every delete.
+                inv.RemainingBalance = Math.Max(0, inv.NetBill - inv.AmountPaid);
                 inv.Status = inv.RemainingBalance <= 0 ? "Clear"
                            : inv.AmountPaid == 0 ? "Unpaid"
                                                        : "Partially Paid";
@@ -365,7 +432,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 if (history.InstalmentId.HasValue)
                 {
                     await _instalmentService.AdjustInstalmentPaidAmountAsync(
-                        db, history.InstalmentId.Value, -history.AmountPaidCash, -history.AmountPaidAccount);
+                        db, history.InstalmentId.Value, -delCash, -delAccount);
                 }
 
                 // ── Delete history record ──
@@ -388,6 +455,40 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 MessageBox.Show($"Error deleting payment:\n{ex.Message}",
                     "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        // ══════════════════════════════════════════════════════════════════════
+        // NOTE HELPERS
+        //
+        // These only ever touch a transaction's Remarks text. The Amount and
+        // TransactionDate of a posted row are never changed, so the ledger keeps summing
+        // to the correct total and the original payment date stays truthful. A single
+        // marker is used and replaced on repeat, so repeated edits do not grow the text
+        // without limit.
+        // ══════════════════════════════════════════════════════════════════════
+        private static string AppendRevisionNote(string? remarks, decimal oldAmount, decimal newAmount)
+        {
+            const string marker = " | ⟲ Revised";
+            string baseText = TrimAtMarker(remarks, marker);
+
+            return baseText +
+                   $"{marker}: PKR {oldAmount:N0} → PKR {newAmount:N0} " +
+                   $"on {DateTime.Now:dd-MMM-yyyy} (see adjustment entry)";
+        }
+
+        private static string AppendDeletionNote(string? remarks)
+        {
+            const string marker = " | ✖ Payment deleted";
+            string baseText = TrimAtMarker(remarks, marker);
+
+            return baseText + $"{marker} on {DateTime.Now:dd-MMM-yyyy} (see reversal entry)";
+        }
+
+        private static string TrimAtMarker(string? remarks, string marker)
+        {
+            string text = remarks ?? string.Empty;
+            int at = text.IndexOf(marker, StringComparison.Ordinal);
+            return at >= 0 ? text.Substring(0, at) : text;
         }
 
         // ══════════════════════════════════════════════════════════════════════
