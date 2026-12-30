@@ -142,6 +142,21 @@ namespace Ramza_EBike_Swabi.Services
                 .ToListAsync();
         }
 
+        // ═══════════════════════════════════════════════════════════════════════
+        // LOOKUP BY INVOICE
+        // ProfitRecord stores CustomerInvoiceId directly, so this is a plain indexed
+        // equality check — no text matching needed.
+        // ═══════════════════════════════════════════════════════════════════════
+        public async Task<List<ProfitRecord>> GetProfitByInvoiceAsync(int customerInvoiceId)
+        {
+            using var db = new AppDbContext();
+            return await db.ProfitRecords
+                .AsNoTracking()
+                .Where(p => p.CustomerInvoiceId == customerInvoiceId)
+                .OrderByDescending(p => p.SaleDate)
+                .ToListAsync();
+        }
+
         public async Task ClearProfitHistoryAsync()
         {
             using var db = new AppDbContext();
