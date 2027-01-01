@@ -5,8 +5,10 @@ using Ramza_EBike_Swabi.Models;
 
 namespace Ramza_EBike_Swabi.Views.Pages
 {
-    public partial class VendorPage : Page
+    public partial class VendorPage : Page, IRefreshOnReturn
     {
+        public void RefreshOnReturn() => LoadVendors(SearchBox.Text);
+
         private readonly VendorService _service = new();
         private readonly MainLayout _layout;
 

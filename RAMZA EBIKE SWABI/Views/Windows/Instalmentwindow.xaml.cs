@@ -139,14 +139,14 @@ namespace Ramza_EBike_Swabi.Views.Windows
             {
                 if (r.Amount <= 0)
                 {
-                    MessageBox.Show($"Instalment #{r.InstalmentNumber} ka amount zero nahi ho sakta.",
+                    MessageBox.Show($"The amount of Instalment #{r.InstalmentNumber} cannot be zero.",
                         "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
                 if (r.DueDate < DateTime.Today)
                 {
                     var ok = MessageBox.Show(
-                        $"Instalment #{r.InstalmentNumber} ki due date past mein hai ({r.DueDateDisplay}).\nKya aap continue karna chahte hain?",
+                        $"The due date of Instalment #{r.InstalmentNumber} is in the past ({r.DueDateDisplay}).\nDo you want to continue?",
                         "Past Date", MessageBoxButton.YesNo, MessageBoxImage.Question);
                     if (ok != MessageBoxResult.Yes) return;
                 }
@@ -160,9 +160,9 @@ namespace Ramza_EBike_Swabi.Views.Windows
             {
                 MessageBox.Show(
                     diff > 0
-                        ? $"Instalments ka total (PKR {allocated:N2}) remaining balance (PKR {_remaining:N2}) se PKR {diff:N2} kam hai.\nBraye meherbani poori raqam allocate karein."
-                        : $"Instalments ka total (PKR {allocated:N2}) remaining balance (PKR {_remaining:N2}) se PKR {Math.Abs(diff):N2} zyada hai.\nBraye meherbani amounts theek karein.",
-                    "Plan Balanced Nahi Hai", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        ? $"The instalment total (PKR {allocated:N2}) is PKR {diff:N2} less than the remaining balance (PKR {_remaining:N2}).\nPlease allocate the full amount."
+                        : $"The instalment total (PKR {allocated:N2}) is PKR {Math.Abs(diff):N2} more than the remaining balance (PKR {_remaining:N2}).\nPlease correct the amounts.",
+                    "Plan Is Not Balanced", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 

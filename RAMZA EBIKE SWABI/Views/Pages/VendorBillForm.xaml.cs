@@ -779,7 +779,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 MessageBox.Show(
                     "Bill saved successfully!\nBike records have been updated automatically.",
                     "Success", MessageBoxButton.OK, MessageBoxImage.Information);
-                _layout.Navigate(new VendorPurchasePage(_layout, _vendor.Id));
+                _layout.GoBack();
             }
             catch (Exception ex)
             {
@@ -979,7 +979,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
         private void Back_Click(object sender, RoutedEventArgs e)
         {
             if (!_editingBillId.HasValue) SaveDraft();
-            if (_vendor != null) _layout.Navigate(new VendorPurchasePage(_layout, _vendor.Id));
+            if (_vendor != null) _layout.GoBack();
         }
     }
 }

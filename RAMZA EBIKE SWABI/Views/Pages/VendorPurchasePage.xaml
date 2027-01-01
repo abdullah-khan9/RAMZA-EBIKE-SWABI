@@ -82,7 +82,7 @@ Width="145" Height="40" Margin="0 0 8 0"
 Background="#FF00695C" Foreground="White"
 FontWeight="Bold" BorderThickness="0"
 Cursor="Hand" Click="VendorLedger_Click"
-ToolTip="Is vendor ka mukammal hisab kitab dekhen"/>
+ToolTip="View this vendor's complete account"/>
                 <Button Grid.Column="5"
                             Content="📋 Pay History"
                             Width="135" Height="40" Margin="0 0 8 0"

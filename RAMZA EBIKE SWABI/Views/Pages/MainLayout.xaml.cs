@@ -7,6 +7,11 @@ using Ramza_EBike_Swabi.Services; // ← ADD KARO
 
 namespace Ramza_EBike_Swabi.Views.Pages
 {
+    public interface IRefreshOnReturn
+    {
+        void RefreshOnReturn();
+    }
+
     public partial class MainLayout : Window
     {
         private readonly string _fullName;
@@ -21,13 +26,31 @@ namespace Ramza_EBike_Swabi.Views.Pages
             NavbarControl.Username = $"{_fullName} ({_role})";
             NavbarControl.LogoutClicked -= Navbar_LogoutClicked;
             NavbarControl.LogoutClicked += Navbar_LogoutClicked;
-            MainFrame.Navigate(new DashboardPage(this));
+            // Frame ki apni history band, back sirf GoBack() se hoga
+            MainFrame.Navigated += (_, __) => { while (MainFrame.CanGoBack) MainFrame.RemoveBackEntry(); };
+            Navigate(new DashboardPage(this));
         }
+
+        private readonly System.Collections.Generic.Stack<Page> _history = new();
+        private Page? _current;
 
         public void Navigate(Page page)
         {
-            if (page != null)
-                MainFrame.Navigate(page);
+            if (page == null || page == _current) return;
+
+            if (page is DashboardPage) _history.Clear();
+            else if (_current != null) _history.Push(_current);
+
+            _current = page;
+            MainFrame.Navigate(page);
+        }
+
+        // Pichhle page par wapas, aur us ka data dobara load
+        public void GoBack()
+        {
+            _current = _history.Count > 0 ? _history.Pop() : new DashboardPage(this);
+            MainFrame.Navigate(_current);
+            (_current as IRefreshOnReturn)?.RefreshOnReturn();
         }
 
         private void Navbar_LogoutClicked(object? sender, EventArgs e)

@@ -123,7 +123,7 @@
                                  BorderBrush="#B0BEC5" BorderThickness="1"
                                  TextChanged="TxtSearch_TextChanged"
                                  KeyDown="TxtSearch_KeyDown"
-                                 ToolTip="Invoice number likhein — 42, 0042 ya INV-0042. Poore record mein search hoti hai, sirf screen par nazar aane wali rows mein nahi."/>
+                                 ToolTip="Enter an invoice number: 42, 0042 or INV-0042. The search covers all records, not only the rows visible on screen."/>
                         <!-- Placeholder shown only while the box is empty -->
                         <TextBlock Text="e.g. 42"
                                    IsHitTestVisible="False"

@@ -29,7 +29,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
             if (vendor == null)
             {
                 MessageBox.Show("Vendor not found.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                _layout.Navigate(new VendorPage(_layout));
+                _layout.GoBack();
                 return;
             }
 
@@ -65,7 +65,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 if (existing == null)
                 {
                     MessageBox.Show("Vendor not found.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                    _layout.Navigate(new VendorPage(_layout));
+                    _layout.GoBack();
                     return;
                 }
 
@@ -77,12 +77,12 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 MessageBox.Show("Vendor updated successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
             }
 
-            _layout.Navigate(new VendorPage(_layout));
+            _layout.GoBack();
         }
 
         private void Cancel_Click(object sender, RoutedEventArgs e)
         {
-            _layout.Navigate(new VendorPage(_layout));
+            _layout.GoBack();
         }
     }
 }

@@ -44,7 +44,7 @@ namespace Ramza_EBike_Swabi.Views.Windows
 
             if (total <= 0)
             {
-                MessageBox.Show("Cash ya Account mein se kum az kum ek amount enter karein.",
+                MessageBox.Show("Enter at least one amount, in Cash or Account.",
                     "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -53,7 +53,7 @@ namespace Ramza_EBike_Swabi.Views.Windows
             if (total > _dueAmount)
             {
                 MessageBox.Show(
-                    $"Amount (PKR {total:N2}) is instalment ki baqi raqam (PKR {_dueAmount:N2}) se zyada hai.",
+                    $"Amount (PKR {total:N2}) is more than the remaining amount of this instalment (PKR {_dueAmount:N2}).",
                     "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }

@@ -30,8 +30,6 @@ namespace Ramza_EBike_Swabi.Views.Pages
             _mainLayout.Navigate(_mainLayout.InvoiceTabManager);
         }
 
-        private void SearchInvoice_Click(object sender, RoutedEventArgs e)
-            => _mainLayout.Navigate(new SearchInvoicePage(_mainLayout));
 
         private void Dues_Click(object sender, RoutedEventArgs e)
             => _mainLayout.Navigate(new CustomerDuesPage());

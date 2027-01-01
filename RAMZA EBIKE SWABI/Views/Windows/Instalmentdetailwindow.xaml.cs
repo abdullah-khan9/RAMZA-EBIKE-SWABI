@@ -66,7 +66,7 @@ namespace Ramza_EBike_Swabi.Views.Windows
 
             if (_instalments.Count == 0)
             {
-                MessageBox.Show("Is invoice ka koi instalment plan nahi hai.", "No Plan",
+                MessageBox.Show("This invoice has no instalment plan.", "No Plan",
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 Close();
                 return;

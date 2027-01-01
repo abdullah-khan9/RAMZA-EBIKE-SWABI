@@ -39,10 +39,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
         // ══════════════════════════════════════════════════════════
         private void BtnBack_Click(object sender, RoutedEventArgs e)
         {
-            if (_mainLayout != null)
-                _mainLayout.Navigate(new DashboardPage(_mainLayout));
-            else if (NavigationService?.CanGoBack == true)
-                NavigationService.GoBack();
+            (_mainLayout ?? Window.GetWindow(this) as MainLayout)?.GoBack();
         }
 
         // ══════════════════════════════════════════════════════════

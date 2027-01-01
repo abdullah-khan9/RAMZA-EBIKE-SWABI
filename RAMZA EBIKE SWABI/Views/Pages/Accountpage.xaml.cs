@@ -415,7 +415,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 {
                     string invRef = AccountService.BuildInvoiceRef(invoiceId!.Value);
                     txnCountHint.Text = allRows.Count == 0
-                        ? $"{invRef}: koi transaction nahi mili."
+                        ? $"{invRef}: no transaction found."
                         : $"{invRef}: {allRows.Count} transaction(s) " +
                           $"(Cash: {cashList.Count}, Account: {accountList.Count}, " +
                           $"Instalment: {instalmentList.Count})";
@@ -424,7 +424,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 {
                     // Text typed but no digits in it — say so rather than silently
                     // showing the unfiltered list as if the search had run.
-                    txnCountHint.Text = "Invoice number likhein (jaise 42 ya INV-0042).";
+                    txnCountHint.Text = "Enter an invoice number (e.g. 42 or INV-0042).";
                 }
                 else
                 {

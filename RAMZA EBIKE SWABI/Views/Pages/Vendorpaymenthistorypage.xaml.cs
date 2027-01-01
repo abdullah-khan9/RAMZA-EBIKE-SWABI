@@ -399,6 +399,6 @@ namespace Ramza_EBike_Swabi.Views.Pages
         }
 
         private void Back_Click(object sender, RoutedEventArgs e)
-            => _layout.Navigate(new VendorPurchasePage(_layout, _vendorId));
+            => _layout.GoBack();
     }
 }

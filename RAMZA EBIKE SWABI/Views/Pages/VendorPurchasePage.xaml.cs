@@ -35,8 +35,10 @@ namespace Ramza_EBike_Swabi.Views.Pages
         public decimal TotalTaxPaid => Bill?.TotalTaxPaid ?? 0m;
     }
 
-    public partial class VendorPurchasePage : Page
+    public partial class VendorPurchasePage : Page, IRefreshOnReturn
     {
+        public void RefreshOnReturn() { if (_vendor != null) LoadVendor(_vendor.Id); }
+
         private readonly VendorService _service = new();
         private readonly VendorCashService _vendorCashService = new();
         private readonly AccountService _accountService = new();
@@ -330,6 +332,6 @@ namespace Ramza_EBike_Swabi.Views.Pages
         }
 
         private void Back_Click(object sender, RoutedEventArgs e)
-            => _layout.Navigate(new VendorPage(_layout));
+            => _layout.GoBack();
     }
 }

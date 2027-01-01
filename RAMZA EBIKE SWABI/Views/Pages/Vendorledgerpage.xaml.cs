@@ -342,9 +342,9 @@ namespace Ramza_EBike_Swabi.Views.Pages
         private async void ClearHistory_Click(object sender, RoutedEventArgs e)
         {
             var confirm = MessageBox.Show(
-                $"Kya aap '{_vendorName}' ki poori ledger history delete karna chahte hain?\n\n" +
-                "Yeh action undo nahi ho sakti.\n" +
-                "Bills aur accounts data affect nahi hoga — sirf ledger view clear hogi.",
+                $"Do you want to delete the entire ledger history of '{_vendorName}'?\n\n" +
+                "This action cannot be undone.\n" +
+                "Bills and accounts data will not be affected. Only the ledger view will be cleared.",
                 "Clear History — Confirm",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
@@ -362,7 +362,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
 
                 await db.SaveChangesAsync();
 
-                MessageBox.Show("Ledger history clear ho gayi.", "Done",
+                MessageBox.Show("Ledger history cleared.", "Done",
                     MessageBoxButton.OK, MessageBoxImage.Information);
 
                 _loaded = false;
@@ -502,7 +502,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                     });
                 }).GeneratePdf(filePath);
 
-                if (MessageBox.Show("PDF ready. Open karna chahte hain?", "Done",
+                if (MessageBox.Show("PDF is ready. Do you want to open it?", "Done",
                     MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
                     Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true });
             }
@@ -618,6 +618,6 @@ namespace Ramza_EBike_Swabi.Views.Pages
         // BACK
         // ===========================
         private void Back_Click(object sender, RoutedEventArgs e)
-            => _layout.Navigate(new VendorPurchasePage(_layout, _vendorId));
+            => _layout.GoBack();
     }
 }

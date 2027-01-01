@@ -70,7 +70,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 if (cash + account > maxAllowed)
                 {
                     MessageBox.Show(
-                        $"Yeh amount instalment #{_instalment.InstalmentNumber} ki had (PKR {maxAllowed:N2}) se zyada hai.",
+                        $"This amount exceeds the limit (PKR {maxAllowed:N2}) of instalment #{_instalment.InstalmentNumber}.",
                         "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }

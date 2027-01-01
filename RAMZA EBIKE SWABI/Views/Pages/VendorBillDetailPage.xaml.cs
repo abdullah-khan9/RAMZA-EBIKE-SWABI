@@ -95,7 +95,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
         private void Back_Click(object sender, RoutedEventArgs e)
         {
             if (_bill != null)
-                _layout.Navigate(new VendorPurchasePage(_layout, _bill.VendorId));
+                _layout.GoBack();
         }
 
         private void Print_Click(object sender, RoutedEventArgs e) => ExportToPdf();

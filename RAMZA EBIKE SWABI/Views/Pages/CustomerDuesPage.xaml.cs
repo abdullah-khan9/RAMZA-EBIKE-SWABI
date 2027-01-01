@@ -80,18 +80,21 @@ namespace Ramza_EBike_Swabi.Views.Pages
         public string Status { get; set; } = "Pending";
         public decimal PlanRemaining { get; set; }
         public CustomerInvoice? InvoiceObj { get; set; }
+        public CustomerInvoice? FullInvoice { get; set; }   // Items ke sath, search ke liye
+        public bool IsCompleted => Status == "Completed";
 
-        public string InstalmentLabel => $"#{InstalmentNumber}";
-        public string AmountDueDisplay => AmountDue.ToString("N0");
+        public string InstalmentLabel => IsCompleted ? "—" : $"#{InstalmentNumber}";
+        public string AmountDueDisplay => IsCompleted ? "—" : AmountDue.ToString("N0");
         public string PlanRemainingDisplay => $"₨ {PlanRemaining:N0}";
 
-        public bool IsDueToday => InstalmentDueDate.Date == DateTime.Today;
-        public bool IsOverdue => InstalmentDueDate.Date < DateTime.Today;
+        public bool IsDueToday => !IsCompleted && InstalmentDueDate.Date == DateTime.Today;
+        public bool IsOverdue => !IsCompleted && InstalmentDueDate.Date < DateTime.Today;
 
         public string DueDateDisplay
         {
             get
             {
+                if (IsCompleted) return "—";
                 if (IsDueToday) return "🔔 Today";
                 if (IsOverdue) return $"⚠ {InstalmentDueDate:dd MMM yy}";
                 return InstalmentDueDate.ToString("dd MMM yyyy");
@@ -100,6 +103,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
 
         public string StatusDisplay => Status switch
         {
+            "Completed" => PlanRemaining > 0 ? "⚠ Balance Due" : "✅ Completed",
             "Overdue" => "⚠ Overdue",
             "Partially Paid" => "🟡 Partial",
             _ => "🕐 Pending"
@@ -114,10 +118,14 @@ namespace Ramza_EBike_Swabi.Views.Pages
     }
 
     // ── Page code-behind ─────────────────────────────────────────────────────
-    public partial class CustomerDuesPage : Page
+    public partial class CustomerDuesPage : Page, IRefreshOnReturn
     {
+        public void RefreshOnReturn() => _ = LoadAsync();
+
         private readonly InvoiceService _service = new();
         private List<CustomerDueRow> _allDues = new();
+        private List<CustomerDueRow> _allSimple = new();
+        private bool _showingSimple = true;
         private readonly HashSet<int> _notifiedIds = new();
         private readonly InstalmentService _instalmentService = new();
 
@@ -135,7 +143,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    $"Customer Dues page open karte waqt error aaya:\n\n{ex}",
+                    $"An error occurred while opening the Customer Dues page:\n\n{ex}",
                     "Page Load Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -159,7 +167,13 @@ namespace Ramza_EBike_Swabi.Views.Pages
                     .Select(i => new CustomerDueRow(i))
                     .ToList();
 
-                dgDues.ItemsSource = _allDues.ToList();
+                // Simple Customers = poori payment ho chuki, koi instalment plan nahi
+                _allSimple = list
+                    .Where(i => i.RemainingBalance <= 0 && !instalmentInvoiceIds.Contains(i.CustomerInvoiceId))
+                    .Select(i => new CustomerDueRow(i))
+                    .ToList();
+
+                ApplyFilter();
                 ShowDueNotifications();
 
                 await LoadInstalmentCustomersAsync();
@@ -169,7 +183,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 // ✅ Prevent a hard app crash on an unhandled load error — show the real
                 // exception instead so it can be diagnosed precisely.
                 MessageBox.Show(
-                    $"Customer Dues page load karte waqt error aaya:\n\n{ex}",
+                    $"An error occurred while loading the Customer Dues page:\n\n{ex}",
                     "Load Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -204,7 +218,30 @@ namespace Ramza_EBike_Swabi.Views.Pages
                     .OrderBy(r => r.InstalmentDueDate)
                     .ToList();
 
-                dgInstalmentCustomers.ItemsSource = _instalmentRows;
+                // Jin ki saari qistein ada ho chuki hain woh bhi list mein hon
+                var all = await _service.GetAllInvoicesAsync();
+                var planIds = await _instalmentService.GetInstalmentInvoiceIdsAsync();
+                var byId = all.ToDictionary(i => i.CustomerInvoiceId);
+
+                foreach (var r in _instalmentRows)
+                    r.FullInvoice = byId.GetValueOrDefault(r.CustomerInvoiceId);
+
+                var activeIds = _instalmentRows.Select(r => r.CustomerInvoiceId).ToHashSet();
+                _instalmentRows.AddRange(all
+                    .Where(i => planIds.Contains(i.CustomerInvoiceId) && !activeIds.Contains(i.CustomerInvoiceId))
+                    .Select(i => new InstalmentCustomerRow
+                    {
+                        CustomerInvoiceId = i.CustomerInvoiceId,
+                        CustomerName = i.Customer?.Name ?? "-",
+                        Contact = i.Customer?.Contact ?? "-",
+                        InvoiceRef = $"INV-{i.CustomerInvoiceId:D4}",
+                        Status = "Completed",
+                        PlanRemaining = i.RemainingBalance,
+                        InvoiceObj = i,
+                        FullInvoice = i
+                    }));
+
+                ApplyFilter();
                 ShowInstalmentNotifications();
                 UpdateInstalmentBadge();
             }
@@ -213,7 +250,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 // ✅ Don't let an Instalment-tab load failure take down the whole page/app —
                 // the "All Dues" tab should still work even if this part fails.
                 MessageBox.Show(
-                    $"Instalment Plans tab load karte waqt error aaya:\n\n{ex}",
+                    $"An error occurred while loading the Instalment Plans tab:\n\n{ex}",
                     "Instalments Load Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -223,12 +260,6 @@ namespace Ramza_EBike_Swabi.Views.Pages
             var dueToday = _instalmentRows.Where(r => r.IsDueToday).ToList();
             var overdue = _instalmentRows.Where(r => r.IsOverdue).ToList();
 
-            if (dueToday.Count == 0 && overdue.Count == 0 || !_showingInstalments)
-            {
-                pnlInstalmentNotification.Visibility = Visibility.Collapsed;
-                return;
-            }
-
             var parts = new List<string>();
             if (dueToday.Count > 0)
                 parts.Add($"{dueToday.Count} instalment{(dueToday.Count > 1 ? "s" : "")} due TODAY");
@@ -236,8 +267,22 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 parts.Add($"{overdue.Count} OVERDUE instalment{(overdue.Count > 1 ? "s" : "")}");
 
             lblInstalmentNotificationTitle.Text = "📅  " + string.Join("  |  ", parts);
+            lblInstalmentNotificationTitle.Visibility = parts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             lstInstalmentDue.ItemsSource = dueToday.Concat(overdue).ToList();
-            pnlInstalmentNotification.Visibility = Visibility.Visible;
+            UpdateBell();
+        }
+
+        // ── Bell icon ka number ──────────────────────────────────────────────
+        private void UpdateBell()
+        {
+            int dues = _allDues.Count(r => r.IsDueToday || r.IsOverdue);
+            int total = dues + _instalmentRows.Count(r => r.IsDueToday || r.IsOverdue);
+
+            txtBellCount.Text = total.ToString();
+            badgeBell.Background = new SolidColorBrush(total > 0
+                ? Color.FromRgb(0xE7, 0x4C, 0x3C) : Color.FromRgb(0x95, 0xA5, 0xA6));
+            lblNoNotification.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
+            btnNotifyAll.Visibility = dues > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void UpdateInstalmentBadge()
@@ -254,50 +299,41 @@ namespace Ramza_EBike_Swabi.Views.Pages
             }
         }
 
-        private void DismissInstalmentNotification_Click(object sender, RoutedEventArgs e)
-            => pnlInstalmentNotification.Visibility = Visibility.Collapsed;
-
         // ── Tab switching ─────────────────────────────────────────────────────
-        private void TabAllDues_Click(object sender, RoutedEventArgs e)
-        {
-            _showingInstalments = false;
-            dgDues.Visibility = Visibility.Visible;
-            dgInstalmentCustomers.Visibility = Visibility.Collapsed;
-            SetTabButtonStyles();
-            ShowDueNotifications();
-            ShowInstalmentNotifications();
-        }
+        private void TabSimple_Click(object sender, RoutedEventArgs e) => ShowTab(true, false);
+        private void TabAllDues_Click(object sender, RoutedEventArgs e) => ShowTab(false, false);
 
         private async void TabInstalments_Click(object sender, RoutedEventArgs e)
         {
-            _showingInstalments = true;
-            dgDues.Visibility = Visibility.Collapsed;
-            dgInstalmentCustomers.Visibility = Visibility.Visible;
-            SetTabButtonStyles();
+            ShowTab(false, true);
             await LoadInstalmentCustomersAsync();
-            ShowDueNotifications();
         }
 
-        private void SetTabButtonStyles()
+        private void ShowTab(bool simple, bool instalments)
         {
-            var activeBg = new SolidColorBrush(Color.FromRgb(0x2B, 0x57, 0x9A));
-            var inactiveBg = new SolidColorBrush(Color.FromRgb(0xE0, 0xE6, 0xED));
-            var inactiveFg = new SolidColorBrush(Color.FromRgb(0x44, 0x44, 0x44));
+            _showingSimple = simple;
+            _showingInstalments = instalments;
+            dgSimple.Visibility = simple ? Visibility.Visible : Visibility.Collapsed;
+            dgDues.Visibility = !simple && !instalments ? Visibility.Visible : Visibility.Collapsed;
+            dgInstalmentCustomers.Visibility = instalments ? Visibility.Visible : Visibility.Collapsed;
+            SetTabButtonStyle(btnTabSimple, simple);
+            SetTabButtonStyle(btnTabAllDues, !simple && !instalments);
+            SetTabButtonStyle(btnTabInstalments, instalments);
+            UpdateCount();
+        }
 
-            if (_showingInstalments)
-            {
-                btnTabInstalments.Background = activeBg;
-                btnTabInstalments.Foreground = Brushes.White;
-                btnTabAllDues.Background = inactiveBg;
-                btnTabAllDues.Foreground = inactiveFg;
-            }
-            else
-            {
-                btnTabAllDues.Background = activeBg;
-                btnTabAllDues.Foreground = Brushes.White;
-                btnTabInstalments.Background = inactiveBg;
-                btnTabInstalments.Foreground = inactiveFg;
-            }
+        private static void SetTabButtonStyle(Button button, bool active)
+        {
+            button.Background = new SolidColorBrush(active
+                ? Color.FromRgb(0x2B, 0x57, 0x9A) : Color.FromRgb(0xE0, 0xE6, 0xED));
+            button.Foreground = active
+                ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x44, 0x44, 0x44));
+        }
+
+        private void UpdateCount()
+        {
+            var grid = _showingSimple ? dgSimple : _showingInstalments ? dgInstalmentCustomers : dgDues;
+            lblFilterCount.Text = $"{grid.Items.Count} record(s)";
         }
 
         // ── History (Instalment Plans tab) ───────────────────────────────────
@@ -336,10 +372,30 @@ namespace Ramza_EBike_Swabi.Views.Pages
             }
         }
 
+        // ── Edit / PDF (Instalment tab) ──────────────────────────────────────
+        private void InstalmentEdit_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as Button)?.DataContext is InstalmentCustomerRow { FullInvoice: { } invoice })
+                OpenForEdit(invoice);
+        }
+
+        private void InstalmentPdf_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as Button)?.DataContext is InstalmentCustomerRow { FullInvoice: { } invoice })
+                InvoicePdfService.Generate(invoice);
+        }
+
         // ── WhatsApp reminder (Instalment Plans tab) ─────────────────────────
         private void NotifyInstalment_Click(object sender, RoutedEventArgs e)
         {
             if ((sender as Button)?.DataContext is not InstalmentCustomerRow row) return;
+
+            if (row.IsCompleted)
+            {
+                MessageBox.Show("Is plan ki koi qist pending nahi hai.",
+                    "WhatsApp Reminder", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
 
             var confirm = MessageBox.Show(
                 $"Send WhatsApp instalment reminder to:\n\n" +
@@ -423,12 +479,6 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 .Select(r => r.Original)
                 .ToList();
 
-            if (dueToday.Count == 0 && overdue.Count == 0 || _showingInstalments)
-            {
-                pnlDueNotification.Visibility = Visibility.Collapsed;
-                return;
-            }
-
             var parts = new List<string>();
             if (dueToday.Count > 0)
                 parts.Add($"{dueToday.Count} payment{(dueToday.Count > 1 ? "s" : "")} due TODAY");
@@ -437,15 +487,15 @@ namespace Ramza_EBike_Swabi.Views.Pages
 
             lblDueNotificationTitle.Text = "⚠  " + string.Join("  |  ", parts);
             lstDueToday.ItemsSource = dueToday.Concat(overdue).ToList();
-            pnlDueNotification.Visibility = Visibility.Visible;
+            lblDueNotificationTitle.Visibility = parts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdateBell();
         }
-
-        private void DismissNotification_Click(object sender, RoutedEventArgs e)
-            => pnlDueNotification.Visibility = Visibility.Collapsed;
 
         // ── WhatsApp All (banner button) ──────────────────────────────────────
         private void NotifyAll_Click(object sender, RoutedEventArgs e)
         {
+            popNotifications.IsOpen = false;
+
             var targets = _allDues
                 .Where(r => (r.IsDueToday || r.IsOverdue) &&
                              !_notifiedIds.Contains(r.CustomerInvoiceId))
@@ -592,25 +642,29 @@ namespace Ramza_EBike_Swabi.Views.Pages
 
         private void ApplyFilter()
         {
-            string q = SearchBox.Text.Trim().ToLower();
-            DateTime? from = dpFrom.SelectedDate;
-            DateTime? to = dpTo.SelectedDate;
+            string q = SearchBox.Text.Trim();
 
-            var result = _allDues.AsEnumerable();
+            bool Has(string? value) =>
+                value?.Contains(q, StringComparison.OrdinalIgnoreCase) == true;
 
-            // Text filter (name or CNIC)
-            if (!string.IsNullOrWhiteSpace(q))
-                result = result.Where(r =>
-                    (r.Customer?.Name?.ToLower().Contains(q) == true) ||
-                    (r.Customer?.CNIC?.ToLower().Contains(q) == true));
+            bool Match(CustomerInvoice? i)
+            {
+                if (i == null) return q.Length == 0;
+                if (dpFrom.SelectedDate is DateTime from && i.InvoiceDate.Date < from.Date) return false;
+                if (dpTo.SelectedDate is DateTime to && i.InvoiceDate.Date > to.Date) return false;
 
-            // Date-range filter on InvoiceDate
-            if (from.HasValue)
-                result = result.Where(r => r.Original.InvoiceDate.Date >= from.Value.Date);
-            if (to.HasValue)
-                result = result.Where(r => r.Original.InvoiceDate.Date <= to.Value.Date);
+                return q.Length == 0 ||
+                    Has(i.CustomerInvoiceId.ToString()) ||
+                    Has($"INV-{i.CustomerInvoiceId:D4}") ||
+                    Has(i.Customer?.Name) ||
+                    Has(i.Customer?.CNIC) ||
+                    i.Items.Any(b => Has(b.MotorNumber) || Has(b.ChassisNumber));
+            }
 
-            dgDues.ItemsSource = result.ToList();
+            dgSimple.ItemsSource = _allSimple.Where(r => Match(r.Original)).ToList();
+            dgDues.ItemsSource = _allDues.Where(r => Match(r.Original)).ToList();
+            dgInstalmentCustomers.ItemsSource = _instalmentRows.Where(r => Match(r.FullInvoice)).ToList();
+            UpdateCount();
         }
 
         // ── Navigation ────────────────────────────────────────────────────────
@@ -630,9 +684,12 @@ namespace Ramza_EBike_Swabi.Views.Pages
         // ── Edit ──────────────────────────────────────────────────────────────
         private void Edit_Click(object sender, RoutedEventArgs e)
         {
-            if ((sender as Button)?.DataContext is not CustomerDueRow row) return;
-            var invoice = row.Original;
+            if ((sender as Button)?.DataContext is CustomerDueRow row)
+                OpenForEdit(row.Original);
+        }
 
+        private void OpenForEdit(CustomerInvoice invoice)
+        {
             var layout = Window.GetWindow(this) as MainLayout;
             if (layout != null)
             {
@@ -688,7 +745,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
             if (!instalments.Any())
             {
                 MessageBox.Show(
-                    "Is invoice ka koi instalment plan nahi hai.",
+                    "This invoice has no instalment plan.",
                     "No Instalments",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
@@ -734,8 +791,10 @@ namespace Ramza_EBike_Swabi.Views.Pages
             try
             {
                 var rows = (dgDues.ItemsSource as List<CustomerDueRow>) ?? _allDues;
+                var simpleRows = (dgSimple.ItemsSource as List<CustomerDueRow>) ?? _allSimple;
+                var planRows = (dgInstalmentCustomers.ItemsSource as List<InstalmentCustomerRow>) ?? _instalmentRows;
 
-                if (!rows.Any() && !_instalmentRows.Any())
+                if (!rows.Any() && !simpleRows.Any() && !planRows.Any())
                 {
                     MessageBox.Show("No records to export.", "Nothing to Download",
                         MessageBoxButton.OK, MessageBoxImage.Information);
@@ -745,11 +804,14 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 var dialog = new SaveFileDialog
                 {
                     Filter = "Excel File (*.xlsx)|*.xlsx",
-                    FileName = $"CustomerDues_{DateTime.Now:yyyyMMdd}.xlsx"
+                    FileName = $"Sales_{DateTime.Now:yyyyMMdd}.xlsx"
                 };
                 if (dialog.ShowDialog() != true) return;
 
                 using var wb = new XLWorkbook();
+                WriteSimpleSheet(wb.Worksheets.Add("Simple Customers"),
+                    "Simple Customers Sales Report",
+                    simpleRows.Select(r => r.Original).ToList());
                 var ws = wb.Worksheets.Add("Customer Dues");
 
                 // ── Palette ───────────────────────────────────────────────────
@@ -1010,6 +1072,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                     WriteMergedColumn(C_STATUS, dueRow.Status ?? "-", center: true);
                 }
 
+                if (row == dataStartRow) row++;   // khali list par circular SUM na bane
                 int dataEndRow = row - 1;
 
                 // ── Totals Row ────────────────────────────────────────────────
@@ -1089,19 +1152,19 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 // ══════════════════════════════════════════════════════════════
                 // SHEET 2: Instalment Plan Customers
                 // ══════════════════════════════════════════════════════════════
-                if (_instalmentRows.Any())
+                if (planRows.Any())
                 {
                     var ws2 = wb.Worksheets.Add("Instalment Customers");
 
                     // Full invoice+items for every invoice that has an instalment plan
-                    var instalmentIds = _instalmentRows.Select(r => r.CustomerInvoiceId).ToHashSet();
+                    var instalmentIds = planRows.Select(r => r.CustomerInvoiceId).ToHashSet();
                     var allInvoices = await _service.GetAllInvoicesAsync();
                     var instalmentInvoices = allInvoices
                         .Where(i => instalmentIds.Contains(i.CustomerInvoiceId))
                         .ToList();
 
                     // Quick lookup: invoice ID → its summary row (next instalment, status, etc.)
-                    var summaryByInvoiceId = _instalmentRows.ToDictionary(r => r.CustomerInvoiceId);
+                    var summaryByInvoiceId = planRows.ToDictionary(r => r.CustomerInvoiceId);
 
                     const int T_INV_NO = 1, T_INV_DATE = 2, T_CUST_NAME = 3, T_CNIC = 4, T_CONTACT = 5,
                               T_MODEL = 6, T_BRAND = 7, T_MOTOR = 8, T_CHASSIS = 9,
@@ -1278,11 +1341,11 @@ namespace Ramza_EBike_Swabi.Views.Pages
                         WriteMergedColumn2(T_PLAN_REMAINING, inv.RemainingBalance, rightAlign: true, fmt: "#,##0");
 
                         WriteMergedColumn2(T_NEXT_INST,
-                            summary != null ? $"#{summary.InstalmentNumber}" : "-", center: true);
+                            summary != null ? summary.InstalmentLabel : "-", center: true);
                         WriteMergedColumn2(T_INST_AMOUNT_DUE,
                             summary?.AmountDue ?? 0m, rightAlign: true, fmt: "#,##0");
                         WriteMergedColumn2(T_INST_DUE_DATE,
-                            summary != null ? summary.InstalmentDueDate.ToString("dd-MMM-yyyy") : "-",
+                            summary != null && !summary.IsCompleted ? summary.InstalmentDueDate.ToString("dd-MMM-yyyy") : "-",
                             center: true);
                         WriteMergedColumn2(T_INST_STATUS, summary?.Status ?? "-", center: true);
                     }
@@ -1364,6 +1427,193 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 MessageBox.Show($"Download failed: {ex.Message}", "Error",
                     MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        private void WriteSimpleSheet(IXLWorksheet target, string label, List<CustomerInvoice> invoices)
+        {
+                var headerBg = XLColor.FromHtml("#2B579A");
+                var headerFg = XLColor.White;
+                var titleBg = XLColor.FromHtml("#1E3A6E");
+                var titleFg = XLColor.White;
+                var subtitleBg = XLColor.FromHtml("#D6E4F0");
+                var altRowBg = XLColor.FromHtml("#F2F7FB");
+                var totalBg = XLColor.FromHtml("#E8F0FE");
+                var totalFg = XLColor.FromHtml("#1A237E");
+                var borderColor = XLColor.FromHtml("#B0BEC5");
+
+                string fromText = dpFrom.SelectedDate.HasValue
+                    ? dpFrom.SelectedDate.Value.ToString("dd-MMM-yyyy") : "Start";
+                string toText = dpTo.SelectedDate.HasValue
+                    ? dpTo.SelectedDate.Value.ToString("dd-MMM-yyyy") : "End";
+
+                // ── Local function: writes one sheet using the same layout/styling
+                // that this page always used, just parameterized by sheet + data ──
+                void WriteSheet(ClosedXML.Excel.IXLWorksheet ws, string subtitleLabel, List<CustomerInvoice> data)
+                {
+                    int totalCols = 12;
+                    int row = 1;
+
+                    var titleRange = ws.Range(row, 1, row, totalCols);
+                    titleRange.Merge();
+                    titleRange.Value = "Swabi Enterprises";
+                    titleRange.Style
+                        .Font.SetBold(true).Font.SetFontSize(16).Font.SetFontColor(titleFg)
+                        .Fill.SetBackgroundColor(titleBg)
+                        .Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center)
+                        .Alignment.SetVertical(XLAlignmentVerticalValues.Center);
+                    ws.Row(row).Height = 28;
+                    row++;
+
+                    var subRange = ws.Range(row, 1, row, totalCols);
+                    subRange.Merge();
+                    subRange.Value = $"{subtitleLabel}  |  {fromText}  →  {toText}";
+                    subRange.Style
+                        .Font.SetFontSize(11).Font.SetFontColor(XLColor.FromHtml("#1E3A6E"))
+                        .Fill.SetBackgroundColor(subtitleBg)
+                        .Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center)
+                        .Alignment.SetVertical(XLAlignmentVerticalValues.Center);
+                    ws.Row(row).Height = 22;
+                    row++;
+
+                    var genRange = ws.Range(row, 1, row, totalCols);
+                    genRange.Merge();
+                    genRange.Value = $"Generated on: {DateTime.Now:dd-MMM-yyyy  HH:mm}";
+                    genRange.Style
+                        .Font.SetFontSize(9).Font.SetItalic(true).Font.SetFontColor(XLColor.Gray)
+                        .Fill.SetBackgroundColor(XLColor.FromHtml("#FAFAFA"))
+                        .Alignment.SetHorizontal(XLAlignmentHorizontalValues.Right);
+                    ws.Row(row).Height = 16;
+                    row++;
+                    row++; // blank spacer
+
+                    int headerRow = row;
+                    string[] headers =
+                    {
+                        "Invoice #", "Invoice Date", "Customer Name", "CNIC",
+                        "Contact", "Bike Model", "Brand", "Motor No",
+                        "Chassis No", "Price (₨)", "Qty", "Total (₨)"
+                    };
+
+                    for (int i = 0; i < headers.Length; i++)
+                    {
+                        var cell = ws.Cell(row, i + 1);
+                        cell.Value = headers[i];
+                        cell.Style
+                            .Font.SetBold(true).Font.SetFontSize(10).Font.SetFontColor(headerFg)
+                            .Fill.SetBackgroundColor(headerBg)
+                            .Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center)
+                            .Alignment.SetVertical(XLAlignmentVerticalValues.Center)
+                            .Border.SetOutsideBorder(XLBorderStyleValues.Thin)
+                            .Border.SetOutsideBorderColor(borderColor);
+                    }
+                    ws.Row(row).Height = 20;
+                    row++;
+
+                    int dataStartRow = row;
+                    bool alternate = false;
+
+                    foreach (var invoice in data)
+                    {
+                        foreach (var item in invoice.Items
+                            .Where(i => !string.IsNullOrWhiteSpace(i.MotorNumber)))
+                        {
+                            var rowBg = alternate ? altRowBg : XLColor.White;
+
+                            object[] values =
+                            {
+                                invoice.CustomerInvoiceId,
+                                invoice.InvoiceDate.ToString("dd-MMM-yyyy"),
+                                invoice.Customer?.Name    ?? "-",
+                                invoice.Customer?.CNIC    ?? "-",
+                                invoice.Customer?.Contact ?? "-",
+                                item.Model,
+                                item.Brand,
+                                item.MotorNumber,
+                                item.ChassisNumber,
+                                item.Price,
+                                item.Quantity,
+                                item.TotalPrice
+                            };
+
+                            for (int col = 1; col <= values.Length; col++)
+                            {
+                                var cell = ws.Cell(row, col);
+                                cell.Value = values[col - 1] is decimal d
+                                    ? XLCellValue.FromObject(d)
+                                    : XLCellValue.FromObject(values[col - 1]);
+
+                                cell.Style
+                                    .Fill.SetBackgroundColor(rowBg)
+                                    .Font.SetFontSize(10)
+                                    .Border.SetOutsideBorder(XLBorderStyleValues.Thin)
+                                    .Border.SetOutsideBorderColor(borderColor);
+
+                                if (col == 10 || col == 11 || col == 12)
+                                    cell.Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Right);
+                                else
+                                    cell.Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Left);
+
+                                if (col == 10 || col == 12)
+                                    cell.Style.NumberFormat.Format = "#,##0";
+                            }
+
+                            ws.Row(row).Height = 18;
+                            alternate = !alternate;
+                            row++;
+                        }
+                    }
+
+                    int dataEndRow = row - 1;
+
+                    var totalLabelRange = ws.Range(row, 1, row, 9);
+                    totalLabelRange.Merge();
+                    totalLabelRange.Value = "GRAND TOTAL";
+                    totalLabelRange.Style
+                        .Font.SetBold(true).Font.SetFontSize(11).Font.SetFontColor(totalFg)
+                        .Fill.SetBackgroundColor(totalBg)
+                        .Alignment.SetHorizontal(XLAlignmentHorizontalValues.Right)
+                        .Border.SetOutsideBorder(XLBorderStyleValues.Medium)
+                        .Border.SetOutsideBorderColor(XLColor.FromHtml("#2B579A"));
+
+                    var qtyCell = ws.Cell(row, 11);
+                    qtyCell.FormulaA1 = $"=SUM(K{dataStartRow}:K{dataEndRow})";
+                    qtyCell.Style
+                        .Font.SetBold(true).Font.SetFontSize(11).Font.SetFontColor(totalFg)
+                        .Fill.SetBackgroundColor(totalBg)
+                        .Alignment.SetHorizontal(XLAlignmentHorizontalValues.Right)
+                        .Border.SetOutsideBorder(XLBorderStyleValues.Medium)
+                        .Border.SetOutsideBorderColor(XLColor.FromHtml("#2B579A"));
+
+                    var totalCell = ws.Cell(row, 12);
+                    totalCell.FormulaA1 = $"=SUM(L{dataStartRow}:L{dataEndRow})";
+                    totalCell.Style
+                        .Font.SetBold(true).Font.SetFontSize(11).Font.SetFontColor(totalFg)
+                        .Fill.SetBackgroundColor(totalBg)
+                        .Alignment.SetHorizontal(XLAlignmentHorizontalValues.Right)
+                        .NumberFormat.Format = "#,##0";
+                    totalCell.Style
+                        .Border.SetOutsideBorder(XLBorderStyleValues.Medium)
+                        .Border.SetOutsideBorderColor(XLColor.FromHtml("#2B579A"));
+
+                    ws.Row(row).Height = 22;
+
+                    ws.Column(1).Width = 10;
+                    ws.Column(2).Width = 15;
+                    ws.Column(3).Width = 22;
+                    ws.Column(4).Width = 18;
+                    ws.Column(5).Width = 14;
+                    ws.Column(6).Width = 16;
+                    ws.Column(7).Width = 12;
+                    ws.Column(8).Width = 16;
+                    ws.Column(9).Width = 16;
+                    ws.Column(10).Width = 13;
+                    ws.Column(11).Width = 6;
+                    ws.Column(12).Width = 14;
+
+                    ws.SheetView.FreezeRows(headerRow);
+                }
+
+                WriteSheet(target, label, invoices);
         }
     }
 }

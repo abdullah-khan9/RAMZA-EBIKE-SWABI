@@ -87,10 +87,10 @@
                     </StackPanel>
                 </Button>
 
-                <Button Style="{StaticResource CardBtn}" Click="SearchInvoice_Click">
+                <Button Style="{StaticResource CardBtn}" Click="Dues_Click">
                     <StackPanel>
-                        <TextBlock Text="🔍" FontSize="36" HorizontalAlignment="Center" Margin="0,8,0,4"/>
-                        <TextBlock Text="Search Invoice" Style="{StaticResource CardLabel}"/>
+                        <TextBlock Text="💰" FontSize="36" HorizontalAlignment="Center" Margin="0,8,0,4"/>
+                        <TextBlock Text="Sales" Style="{StaticResource CardLabel}"/>
                     </StackPanel>
                 </Button>
 
@@ -99,12 +99,6 @@
             <!-- Row 2 -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
 
-                <Button Style="{StaticResource CardBtn}" Click="Dues_Click">
-                    <StackPanel>
-                        <TextBlock Text="💰" FontSize="36" HorizontalAlignment="Center" Margin="0,8,0,4"/>
-                        <TextBlock Text="Customer Dues" Style="{StaticResource CardLabel}"/>
-                    </StackPanel>
-                </Button>
 
                 <Button Style="{StaticResource CardBtn}" Click="Report_Click">
                     <StackPanel>

@@ -2,7 +2,7 @@
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       Background="#F5F6FA"
-      Title="Customer Dues">
+      Title="Sales">
 
     <Page.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
@@ -39,44 +39,52 @@
                     Click="Back_Click"/>
 
             <TextBlock Grid.Column="1"
-                       Text="Customer Dues"
+                       Text="Sales"
                        FontSize="26" FontWeight="Bold"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"/>
-        </Grid>
 
-        <!-- ── Row 1: Due-Today Notification Banner ─────────────────────────── -->
-        <Border x:Name="pnlDueNotification"
-                Grid.Row="1"
-                Background="#FFF3CD"
-                BorderBrush="#FFEAA7"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="14 10"
-                Margin="0 0 0 12"
-                Visibility="Collapsed">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+            <!-- Notification bell + dropdown -->
+            <Grid Grid.Column="2">
+                <ToggleButton x:Name="btnBell" Width="48" Height="40" Cursor="Hand"
+                              Background="White" BorderBrush="#CCCCCC" ToolTip="Notifications">
+                    <ToggleButton.Style>
+                        <Style TargetType="ToggleButton">
+                            <Style.Triggers>
+                                <!-- khula ho to dobara click se sirf band ho -->
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter Property="IsHitTestVisible" Value="False"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ToggleButton.Style>
+                    <TextBlock Text="🔔" FontSize="20"/>
+                </ToggleButton>
 
-                <TextBlock Grid.Column="0"
-                           Text="🔔"
-                           FontSize="22"
-                           VerticalAlignment="Center"
-                           Margin="0 0 12 0"/>
+                <Border x:Name="badgeBell" Background="#95A5A6" CornerRadius="9"
+                        MinWidth="18" Height="18" Padding="4 0" Margin="0 -6 -6 0"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False">
+                    <TextBlock x:Name="txtBellCount" Text="0" Foreground="White" FontSize="11" FontWeight="Bold"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
 
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock x:Name="lblDueNotificationTitle"
-                               FontWeight="Bold" FontSize="14"
-                               Foreground="#856404"/>
-                    <ItemsControl x:Name="lstDueToday" Margin="0 4 0 0">
+                <Popup x:Name="popNotifications" PlacementTarget="{Binding ElementName=btnBell}"
+                       Placement="Bottom" StaysOpen="False" AllowsTransparency="True"
+                       IsOpen="{Binding IsChecked, ElementName=btnBell, Mode=TwoWay}">
+                    <Border Width="440" Background="White" BorderBrush="#CCCCCC" BorderThickness="1"
+                            CornerRadius="8" Padding="12" Margin="0 4 0 0">
+                        <StackPanel>
+                            <TextBlock Text="Notifications" FontSize="15" FontWeight="Bold" Margin="0 0 0 8"/>
+                            <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Margin="0 0 8 0">
+                                    <TextBlock x:Name="lblNoNotification" Text="No notifications."
+                                               Foreground="#888888"/>
+                                    <TextBlock x:Name="lblDueNotificationTitle" FontWeight="Bold"
+                                               Foreground="#856404" TextWrapping="Wrap"/>
+                                    <ItemsControl x:Name="lstDueToday" Margin="0 4 0 0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock FontSize="13" Foreground="#664D03" Margin="0 1">
+                                <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#664D03" Margin="0 5">
 									<Run Text="• INV-"/>
 									<Run Text="{Binding CustomerInvoiceId, StringFormat=D4}"/>
 									<Run Text=" — "/>
@@ -89,54 +97,34 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                </StackPanel>
-
-                <!-- Send All WhatsApp button -->
-                <Button Grid.Column="2"
-                        Content="📲 WhatsApp All"
-                        Padding="10 6"
-                        Margin="8 0"
-                        Background="#25D366" Foreground="White"
-                        BorderThickness="0" Cursor="Hand"
-                        FontSize="13" FontWeight="Bold"
-                        VerticalAlignment="Center"
-                        Click="NotifyAll_Click">
-                    <Button.Style>
-                        <Style TargetType="Button">
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border Background="{TemplateBinding Background}"
-                                                CornerRadius="6"
-                                                Padding="{TemplateBinding Padding}">
-                                            <ContentPresenter HorizontalAlignment="Center"
-                                                              VerticalAlignment="Center"/>
-                                        </Border>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                            <Style.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#1DA851"/>
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-
-                <!-- Dismiss -->
-                <Button Grid.Column="3"
-                        Content="✕"
-                        Width="28" Height="28"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        FontSize="14"
-                        Foreground="#856404"
-                        VerticalAlignment="Top"
-                        Cursor="Hand"
-                        Click="DismissNotification_Click"/>
+                                    <TextBlock x:Name="lblInstalmentNotificationTitle" FontWeight="Bold"
+                                               Foreground="#856404" TextWrapping="Wrap" Margin="0 8 0 0"/>
+                                    <ItemsControl x:Name="lstInstalmentDue" Margin="0 4 0 0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#664D03" Margin="0 5">
+										<Run Text="• "/>
+										<Run Text="{Binding CustomerName, Mode=OneWay}"/>
+										<Run Text="  —  Instalment #"/>
+										<Run Text="{Binding InstalmentNumber, Mode=OneWay}"/>
+										<Run Text="  |  Amount Due: ₨ "/>
+										<Run Text="{Binding AmountDueDisplay, Mode=OneWay}"/>
+										<Run Text="  |  "/>
+										<Run Text="{Binding DueDateDisplay, Mode=OneWay}"/>
+                                    </TextBlock>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Button x:Name="btnNotifyAll" Content="📲 WhatsApp All (Dues)" Height="32" Margin="0 10 0 0"
+                                    Background="#25D366" Foreground="White" BorderThickness="0"
+                                    FontWeight="Bold" Cursor="Hand" Click="NotifyAll_Click"/>
+                        </StackPanel>
+                    </Border>
+                </Popup>
             </Grid>
-        </Border>
+        </Grid>
 
         <!-- ── Row 2: Search Bar + Download ─────────────────────────────────── -->
         <Grid Grid.Row="2" Margin="0 0 0 8">
@@ -166,7 +154,7 @@
                                             CornerRadius="6">
                                         <Grid>
                                             <TextBlock x:Name="Placeholder"
-                                                       Text="Search by customer name or CNIC..."
+                                                       Text="Search by invoice #, name, CNIC, motor no or chassis no..."
                                                        Foreground="#AAAAAA"
                                                        Padding="10 0"
                                                        VerticalAlignment="Center"
@@ -348,11 +336,37 @@
 
             <!-- ── Tab toggle bar ──────────────────────────────────────────── -->
             <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0 0 0 12">
-                <Button x:Name="btnTabAllDues"
-                        Content="Simple Dues"
-                        Width="130" Height="36"
+                <Button x:Name="btnTabSimple"
+                        Content="Simple Customers"
+                        Width="150" Height="36"
                         FontWeight="Bold" FontSize="13"
                         Background="#2B579A" Foreground="White"
+                        BorderThickness="0" Cursor="Hand"
+                        Margin="0 0 6 0"
+                        Click="TabSimple_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}"
+                                                CornerRadius="6"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </Button.Style>
+                </Button>
+
+                <Button x:Name="btnTabAllDues"
+                        Content="Dues Customers"
+                        Width="150" Height="36"
+                        FontWeight="Bold" FontSize="13"
+                        Background="#E0E6ED" Foreground="#444444"
                         BorderThickness="0" Cursor="Hand"
                         Margin="0 0 6 0"
                         Click="TabAllDues_Click">
@@ -375,8 +389,8 @@
                 </Button>
 
                 <Button x:Name="btnTabInstalments"
-                        Content="📅 Instalment Plans"
-                        Width="160" Height="36"
+                        Content="📅 Installment Customers"
+                        Width="190" Height="36"
                         FontWeight="Bold" FontSize="13"
                         Background="#E0E6ED" Foreground="#444444"
                         BorderThickness="0" Cursor="Hand"
@@ -411,67 +425,124 @@
                 </Border>
             </StackPanel>
 
-            <!-- ── Instalment due/overdue notification banner ─────────────────── -->
-            <Border x:Name="pnlInstalmentNotification"
-                    Grid.Row="1"
-                    Background="#FFF3CD"
-                    BorderBrush="#FFEAA7"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="14 10"
-                    Margin="0 0 0 12"
-                    Visibility="Collapsed">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+            <!-- Simple Customers (fully paid, no instalment plan) -->
+            <DataGrid x:Name="dgSimple"
+                  Grid.Row="2"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  CanUserAddRows="False"
+                  CanUserDeleteRows="False"
+                  RowHeight="40"
+                  HeadersVisibility="Column"
+                  BorderBrush="#DDDDDD"
+                  BorderThickness="1"
+                  AlternatingRowBackground="#F9FAFB"
+                  Background="White"
+                  RowBackground="White"
+                  GridLinesVisibility="None"
+                  FontFamily="Segoe UI"
+                  FontSize="14">
 
-                    <TextBlock Grid.Column="0"
-                               Text="📅"
-                               FontSize="22"
-                               VerticalAlignment="Center"
-                               Margin="0 0 12 0"/>
+                <DataGrid.Resources>
+                    <Style TargetType="DataGridColumnHeader">
+                        <Setter Property="Background" Value="#E0E6ED"/>
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                        <Setter Property="Padding" Value="10,8"/>
+                        <Setter Property="BorderBrush" Value="#CCCCCC"/>
+                        <Setter Property="BorderThickness" Value="0,0,1,1"/>
+                    </Style>
+                    <Style TargetType="DataGridCell">
+                        <Setter Property="Padding" Value="10,5"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="DataGridCell">
+                                    <ContentPresenter VerticalAlignment="Center"/>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </DataGrid.Resources>
 
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="lblInstalmentNotificationTitle"
-                                   FontWeight="Bold" FontSize="14"
-                                   Foreground="#856404"/>
-                        <ItemsControl x:Name="lstInstalmentDue" Margin="0 4 0 0">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock FontSize="13" Foreground="#664D03" Margin="0 1">
-										<Run Text="• "/>
-										<Run Text="{Binding CustomerName, Mode=OneWay}"/>
-										<Run Text="  —  Instalment #"/>
-										<Run Text="{Binding InstalmentNumber, Mode=OneWay}"/>
-										<Run Text="  |  Amount Due: ₨ "/>
-										<Run Text="{Binding AmountDueDisplay, Mode=OneWay}"/>
-										<Run Text="  |  "/>
-										<Run Text="{Binding DueDateDisplay, Mode=OneWay}"/>
-                                    </TextBlock>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Invoice #"
+                        Binding="{Binding CustomerInvoiceId}"
+                        Width="0.6*"/>
 
-                    <Button Grid.Column="2"
-                            Content="✕"
-                            Width="28" Height="28"
-                            Background="Transparent"
+                    <DataGridTextColumn Header="Customer"
+                        Binding="{Binding Customer.Name}"
+                        Width="1.4*"/>
+
+                    <DataGridTextColumn Header="CNIC"
+                        Binding="{Binding Customer.CNIC}"
+                        Width="1.2*"/>
+
+                    <DataGridTextColumn Header="Contact"
+                        Binding="{Binding Customer.Contact}"
+                        Width="1*"/>
+
+                    <DataGridTextColumn Header="Net Bill"
+                        Binding="{Binding NetBill, StringFormat='₨ {0:N0}'}"
+                        Width="0.8*"/>
+
+                    <DataGridTextColumn Header="Paid Amount"
+                        Binding="{Binding AmountPaid, StringFormat='₨ {0:N0}'}"
+                        Width="0.8*"/>
+
+                    <DataGridTextColumn Header="Remaining"
+                        Binding="{Binding RemainingBalance, StringFormat='₨ {0:N0}'}"
+                        Width="0.8*"/>
+
+                    <DataGridTextColumn Header="Status"
+                        Binding="{Binding Status}"
+                        Width="0.7*"/>
+
+                    <DataGridTemplateColumn Header="Actions" Width="185">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Center"
+                            Margin="4,0">
+
+                                    <Button Content="Edit"
+                            Margin="0,0,4,0"
+                            Padding="8,4"
+                            FontSize="12"
+                            Background="#3498DB"
+                            Foreground="White"
                             BorderThickness="0"
-                            FontSize="14"
-                            Foreground="#856404"
-                            VerticalAlignment="Top"
                             Cursor="Hand"
-                            Click="DismissInstalmentNotification_Click"/>
-                </Grid>
-            </Border>
+                            Click="Edit_Click"/>
+
+                                    <Button Content="History"
+                            Margin="0,0,4,0"
+                            Padding="8,4"
+                            FontSize="12"
+                            Background="#8E44AD"
+                            Foreground="White"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Click="History_Click"/>
+
+                                    <Button Content="PDF"
+                            Padding="8,4"
+                            FontSize="12"
+                            Background="#2ECC71"
+                            Foreground="White"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Click="Pdf_Click"/>
+
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
 
             <!-- ── Row 4→2: DataGrid (All Dues) ─────────────────────────────── -->
             <DataGrid x:Name="dgDues"
                   Grid.Row="2"
+                  Visibility="Collapsed"
                   AutoGenerateColumns="False"
                   IsReadOnly="True"
                   CanUserAddRows="False"
@@ -770,10 +841,22 @@
                     <DataGridTextColumn Header="Status" Binding="{Binding StatusDisplay, Mode=OneWay}" Width="110"/>
                     <DataGridTextColumn Header="Total Plan Remaining" Binding="{Binding PlanRemainingDisplay, Mode=OneWay}" Width="140"/>
 
-                    <DataGridTemplateColumn Header="Actions" Width="280">
+                    <DataGridTemplateColumn Header="Actions" Width="370">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <StackPanel Orientation="Horizontal">
+                                    <Button Content="Edit"
+                                            Margin="0,0,4,0" Padding="8,4" FontSize="12"
+                                            Background="#3498DB" Foreground="White"
+                                            BorderThickness="0" Cursor="Hand"
+                                            Click="InstalmentEdit_Click"/>
+
+                                    <Button Content="PDF"
+                                            Margin="0,0,4,0" Padding="8,4" FontSize="12"
+                                            Background="#2ECC71" Foreground="White"
+                                            BorderThickness="0" Cursor="Hand"
+                                            Click="InstalmentPdf_Click"/>
+
                                     <Button Content="View Plan"
                                             Margin="0,0,4,0" Padding="8,4" FontSize="12"
                                             Background="#D97706" Foreground="White"

@@ -317,7 +317,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                     if (txtInstalmentSummary != null)
                         txtInstalmentSummary.Text =
                             $"✅ Existing plan: {_existingInstalmentsSnapshot.Count} instalments  |  Total: PKR {planTotal:N2}  " +
-                            "(tabdeeli ke liye 'Setup Instalments' dobara kholein)";
+                            "(open 'Setup Instalments' again to make changes)";
                 }
                 else
                 {
@@ -590,7 +590,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
 
                 if (newCreationPaidCash < 0 || newCreationPaidAccount < 0)
                 {
-                    MessageBox.Show("Paid amount minus (negative) nahi ho sakta.", "Validation",
+                    MessageBox.Show("Paid amount cannot be negative.", "Validation",
                         MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -610,12 +610,12 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 {
                     decimal alreadyCollected = _otherPaidCash + _otherPaidAccount;
                     MessageBox.Show(
-                        $"Total paid (PKR {totalPaidAfterEdit:N2}) net bill (PKR {netCheck:N2}) se zyada hai.\n\n" +
-                        $"Bill ke waqt di gayi raqam : PKR {newCreationPaidCash + newCreationPaidAccount:N2}\n" +
-                        $"Pay Due / Instalments se   : PKR {alreadyCollected:N2}\n\n" +
+                        $"Total paid (PKR {totalPaidAfterEdit:N2}) is more than the net bill (PKR {netCheck:N2}).\n\n" +
+                        $"Amount paid at billing : PKR {newCreationPaidCash + newCreationPaidAccount:N2}\n" +
+                        $"From Pay Due / Instalments : PKR {alreadyCollected:N2}\n\n" +
                         (alreadyCollected > 0
-                            ? "Pay Due / Instalment ki payments yahan se edit nahi hoti — un ke liye Payment History window use karein."
-                            : "Braye meherbani paid amount ya discount theek karein."),
+                            ? "Pay Due / Instalment payments cannot be edited here. Use the Payment History window for them."
+                            : "Please correct the paid amount or discount."),
                         "Overpayment", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -765,9 +765,9 @@ namespace Ramza_EBike_Swabi.Views.Pages
                         if (Math.Abs(planTotal - newRemaining) >= 1)
                         {
                             MessageBox.Show(
-                                $"Invoice save ho gayi hai, lekin is ke maujooda instalment plan ka total " +
-                                $"(PKR {planTotal:N2}) naye remaining balance (PKR {newRemaining:N2}) se match nahi karta.\n\n" +
-                                "Braye meherbani 'Setup Instalments' se plan dobara balance karein.",
+                                $"The invoice has been saved, but its current instalment plan total " +
+                                $"(PKR {planTotal:N2}) does not match the new remaining balance (PKR {newRemaining:N2}).\n\n" +
+                                "Please rebalance the plan using 'Setup Instalments'.",
                                 "Instalment Plan Out of Sync", MessageBoxButton.OK, MessageBoxImage.Warning);
                         }
                     }
@@ -950,7 +950,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
             if (remaining <= 0)
             {
                 MessageBox.Show(
-                    "Pehle invoice ka remaining balance set karo (Net Bill - Payment).",
+                    "First set the invoice's remaining balance (Net Bill - Payment).",
                     "No Remaining Amount", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }

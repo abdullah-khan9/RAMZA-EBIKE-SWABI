@@ -128,7 +128,7 @@ namespace Ramza_EBike_Swabi.Views.Pages
                 if (projectedAmountPaid - inv.NetBill > 0.01m)
                 {
                     MessageBox.Show(
-                        $"Yeh tabdeeli AmountPaid (₨ {projectedAmountPaid:N0}) ko NetBill (₨ {inv.NetBill:N0}) se zyada kar degi.\n\nBraye meherbani amount check karein.",
+                        $"This change will make AmountPaid (₨ {projectedAmountPaid:N0}) more than NetBill (₨ {inv.NetBill:N0}).\n\nPlease check the amount.",
                         "Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
